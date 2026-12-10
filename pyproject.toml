@@ -1,0 +1,29 @@
+[project]
+name = "onboarding-orchestrator"
+version = "0.1.0"
+description = "Orquestador de onboarding bancario sobre LangGraph, expuesto con FastAPI."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.141.1",
+    "uvicorn[standard]>=0.54.0",
+    "langgraph>=1.2.11",
+    "langgraph-checkpoint-sqlite>=3.0.0",
+    "langchain-core>=1.6.3",
+    "langchain-openai>=1.6.2",
+    "pydantic>=2.13.5",
+    "pydantic-settings>=2.15.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "pytest-asyncio>=1.4.0",
+    "httpx>=0.28.1",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
