@@ -53,3 +53,20 @@ def test_connectivity_errors_are_transient():
 
 def test_unknown_errors_are_fatal():
     assert isinstance(classify(RuntimeError("boom")), FatalError)
+
+
+def test_real_httpx_errors_from_tools():
+    import httpx
+
+    request = httpx.Request("POST", "https://buro.test/consultas")
+    response = httpx.Response(503, headers={"Retry-After": "4"}, request=request)
+    status_error = httpx.HTTPStatusError("503", request=request, response=response)
+    error = classify(status_error)
+    assert isinstance(error, TransientError)
+    assert error.retry_after == 4.0
+
+    for exc in (httpx.ReadTimeout("t"), httpx.PoolTimeout("t"), httpx.ConnectError("c"), httpx.WriteError("w")):
+        assert isinstance(classify(exc), TransientError), type(exc).__name__
+
+    not_found = httpx.HTTPStatusError("422", request=request, response=httpx.Response(422, request=request))
+    assert isinstance(classify(not_found), BadRequestError)

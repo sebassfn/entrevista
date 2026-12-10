@@ -10,7 +10,7 @@ from langgraph.graph.state import CompiledStateGraph
 from config import Settings
 from graph.nodes.compose import fallback_template, make_compose_response, make_review_response
 from graph.nodes.finalize import finalize, intake
-from graph.nodes.reviews import make_review_documentation, review_identity, review_risk
+from graph.nodes.reviews import make_review_documentation, make_review_identity, review_risk
 from graph.nodes.tool_calls import (
     make_call_check_risk_lists,
     make_call_escalate_to_human,
@@ -42,7 +42,7 @@ def build_graph(
     g.add_node("compose_response", make_compose_response(settings, llm_router), retry_policy=retry)
     g.add_node("call_escalate_to_human", make_call_escalate_to_human(settings), retry_policy=retry)
     # Nodos determinísticos: sin reintentos.
-    g.add_node("review_identity", review_identity)
+    g.add_node("review_identity", make_review_identity(settings))
     g.add_node("review_risk", review_risk)
     g.add_node("review_documentation", make_review_documentation(settings))
     g.add_node("review_response", make_review_response(settings))

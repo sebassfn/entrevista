@@ -69,13 +69,13 @@ _FATAL_STATUS = {401, 403}
 
 # Timeouts y errores de conexión que no traen status: se matchean por nombre de
 # clase para no acoplarse a un SDK concreto (openai, httpx, asyncio...).
+# Se busca en toda la jerarquía (MRO): `httpx.TimeoutException` cubre Connect/Read/
+# Write/PoolTimeout y `httpx.NetworkError` cubre Connect/Read/Write/CloseError.
 _CONNECTIVITY_NAMES = {
     "APITimeoutError",
     "APIConnectionError",
-    "TimeoutError",
-    "ConnectError",
-    "ConnectTimeout",
-    "ReadTimeout",
+    "TimeoutException",
+    "NetworkError",
     "RemoteProtocolError",
 }
 # Salidas del modelo que no sirven aunque la llamada HTTP haya salido bien.
@@ -124,7 +124,8 @@ def classify(exc: BaseException) -> ClassifiedError:
     name = type(exc).__name__
     if name in _OUTPUT_NAMES:
         return OutputError(str(exc))
-    if name in _CONNECTIVITY_NAMES or isinstance(exc, (TimeoutError, ConnectionError)):
+    lineage = {cls.__name__ for cls in type(exc).__mro__}
+    if lineage & _CONNECTIVITY_NAMES or isinstance(exc, (TimeoutError, ConnectionError)):
         return TransientError(str(exc))
 
     return FatalError(f"Error no reconocido ({name}): {exc}")

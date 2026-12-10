@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 from llm.tiers import ModelTier
 from tests.conftest import START_URL, VALID, body
-from tools._simulation import CALLS, DOC_ALWAYS_503, DOC_FLAKY_503, DOC_RATE_LIMITED
+from tools._simulated_apis import CALLS, DOC_ALWAYS_503, DOC_FLAKY_503, DOC_RATE_LIMITED
 
 
 class FakeHTTPStatusError(Exception):
@@ -21,14 +21,14 @@ def test_tool_429_is_retried_and_succeeds(client):
 
     assert r.status_code == 200
     assert r.json()["status"] == "documentation_required"
-    assert CALLS[("check_risk_lists", DOC_RATE_LIMITED)] == 2  # 429 + éxito
+    assert CALLS[("buro", DOC_RATE_LIMITED)] == 2  # 429 + éxito
 
 
 def test_tool_503_twice_is_retried_and_succeeds(client):
     r = client.post(START_URL, json=body(DOC_FLAKY_503))
 
     assert r.status_code == 200
-    assert CALLS[("check_risk_lists", DOC_FLAKY_503)] == 3  # 503, 503, éxito
+    assert CALLS[("buro", DOC_FLAKY_503)] == 3  # 503, 503, éxito
 
 
 def test_tool_503_persistent_returns_503_with_retry_after(client, settings):
@@ -38,7 +38,7 @@ def test_tool_503_persistent_returns_503_with_retry_after(client, settings):
     assert r.headers["Retry-After"] == "5"  # el que mandó el servicio
     assert r.json()["error"] == "dependency_unavailable"
     assert r.json()["case_id"]
-    assert CALLS[("check_risk_lists", DOC_ALWAYS_503)] == settings.retry_max_attempts
+    assert CALLS[("buro", DOC_ALWAYS_503)] == settings.retry_max_attempts
 
 
 def test_llm_429_is_retried_on_same_tier_without_counting_as_attempt(make_client):

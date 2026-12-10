@@ -31,7 +31,7 @@ class OnboardingStartRequest(BaseModel):
         extra="forbid",
         str_strip_whitespace=True,
         json_schema_extra={
-            "examples": [{"prospect_name": "Juan Perez", "document_id": "1712345678", "product": "cuenta_ahorros"}]
+            "examples": [{"prospect_name": "Juan Perez", "document_id": "1712345675", "product": "cuenta_ahorros"}]
         },
     )
 

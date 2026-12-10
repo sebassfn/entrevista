@@ -6,16 +6,17 @@ un único endpoint. Coordina tres tools (`verify_identity`, `check_risk_lists`,
 corresponde (`escalate_to_human`) y redacta la respuesta final con un LLM de
 **OpenRouter**, con cambio a un LLM más robusto si el básico no responde bien.
 
-> Las tools hoy devuelven respuestas simuladas (`tools/_simulation.py`) para
-> verificar el orquestador. Para conectar los servicios reales sólo cambia el
-> cuerpo de cada `@tool`.
+> Las tools hacen peticiones HTTP reales (`httpx`) y una consulta SQL real; lo
+> simulado son los servidores (`tools/_simulated_apis.py`, `httpx.MockTransport`)
+> y la base del catálogo (`tools/_simulated_db.py`, SQLite en memoria). Para
+> conectar los servicios reales se cambia el transporte/URL o la conexión.
 
 ## Endpoint
 
 `POST /api/v1/onboarding/start`
 
 ```json
-{"prospect_name": "Juan Perez", "document_id": "1712345678", "product": "cuenta_ahorros"}
+{"prospect_name": "Juan Perez", "document_id": "1712345675", "product": "cuenta_ahorros"}
 ```
 
 | Header opcional   | Uso |
@@ -67,18 +68,35 @@ START → intake → call_verify_identity (R) → review_identity ──(no veri
 
 Los clientes no reintentan por su cuenta (`max_retries=0`), así no se multiplican los intentos.
 
-## Datos de prueba (tools simuladas)
+## Tools
+
+| Tool | Qué hace | Retorna |
+|------|----------|---------|
+| `verify_identity` | valida la cédula (módulo 10, `tools/cedula.py`) y la contrasta con el Registro Civil (`GET /ciudadanos/{id}`); similitud de nombre sin tildes ni orden | `{"verified", "confidence"}` |
+| `check_risk_lists` | consulta al Buró de Crédito (`POST /consultas`) | `{"risk_level", "matches"}` |
+| `prepare_documentation` | consulta SQL al catálogo `documentos_requeridos` | `{"product", "required_documents"}` |
+| `escalate_to_human` | envía el caso completo a la cola de analistas (`POST /casos`) | `{"ticket_id", "queue", "status"}` |
+
+Cada respuesta externa se valida con Pydantic (`tools/schemas.py`) dentro de la
+tool. Si no valida, la tool levanta `ValidationError`; el orquestador **no
+reintenta ni asume un valor por defecto**: anota el problema y escala a un humano.
+Además el orquestador revisa coherencia por su cuenta (p. ej. exige
+`confidence >= ONBOARDING_IDENTITY_MIN_CONFIDENCE`, riesgo `low` sin coincidencias).
+
+## Datos de prueba (servicios simulados)
 
 | `document_id` | Resultado |
 |---------------|-----------|
-| `1712345678` (o cualquier otro) | riesgo `low` → documentos |
-| termina en `5` | riesgo `medium` → documentos |
-| termina en `9` | riesgo `high` → humano |
-| termina en `7` | identidad no verificada → humano |
-| `1742900000` | 429 en la 1ª llamada al Buró → reintento → 200 |
-| `1750300000` | 503 dos veces → reintento → 200 |
-| `1750000000` | 503 siempre → el endpoint responde 503 |
-| producto `credito_consumo` | documentación vacía → humano |
+| `1712345675` (cédula válida) | riesgo `low` → documentos |
+| `1733333338` (termina en 8) | riesgo `medium` → documentos |
+| `1722222229` (termina en 9) | riesgo `high` → humano |
+| `1712345678` | dígito verificador inválido → identidad no verificada → humano |
+| `1700000423` | 429 en la 1ª llamada al Buró → reintento → 200 |
+| `1700000506` | 503 dos veces → reintento → 200 |
+| `1700000530` | 503 siempre → el endpoint responde 503 (`Retry-After: 5`) |
+| producto `tarjeta_credito` / `credito_consumo` | sin catálogo → documentación vacía → humano |
+
+El catálogo simulado tiene `cuenta_ahorros` (3 documentos) y `cuenta_corriente` (5).
 
 ## Ejecutar localmente
 
@@ -95,7 +113,7 @@ ONBOARDING_LLM_PROVIDER=fake uv run uvicorn api.app:create_app --factory
 ```bash
 curl -s -X POST localhost:8000/api/v1/onboarding/start \
   -H 'Content-Type: application/json' -H 'Idempotency-Key: demo-1' \
-  -d '{"prospect_name": "Juan Perez", "document_id": "1712345678", "product": "cuenta_ahorros"}'
+  -d '{"prospect_name": "Juan Perez", "document_id": "1712345675", "product": "cuenta_ahorros"}'
 ```
 
 ## Tests
@@ -122,7 +140,7 @@ volumen `/data/checkpoints.sqlite`.
 - **Secretos**: `OPENROUTER_API_KEY` desde Key Vault / secretos de Container Apps.
 - **Checkpointer**: agregar el backend `cosmos` en `persistence/checkpointer.py`
   (un `BaseCheckpointSaver` sobre CosmosDB). El grafo y el endpoint no cambian.
-- **Tools reales**: reemplazar el cuerpo de cada `@tool` por la llamada HTTP al servicio.
+- **Servicios reales**: URL real y sin `MockTransport` en cada tool; conexión real en `tools/_simulated_db.connect()`.
 
 ## Estructura
 
@@ -134,7 +152,7 @@ api/                 create_app (lifespan crea el agente), ruta, mapeo de errore
 graph/               estado, builder, ruteo, RetryPolicy, nodos
 llm/                 tiers, OpenRouter, router, clasificación de errores, salida estructurada
 schemas/             respuestas esperadas de tools + clase Pydantic del LLM
-tools/               @tool verify_identity, check_risk_lists, prepare_documentation, escalate_to_human
+tools/               las 4 @tool + cédula, schemas de APIs/DB, APIs y base simuladas
 persistence/         checkpointer (sqlite | memory; cosmos a futuro)
 prompts/             prompt del redactor
 tests/               flujo, reintentos, escalamiento de LLM, checkpointer, errores

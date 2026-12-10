@@ -8,17 +8,13 @@ from fastapi.testclient import TestClient
 
 from api.app import create_app
 from llm.tiers import ModelTier
-from tests.conftest import START_URL, body
-from tools._simulation import CALLS
+from tests.conftest import START_URL, api_calls, body
+from tools import _simulated_db as db
 
 
 class Unavailable(Exception):
     status_code = 503
     response = SimpleNamespace(status_code=503, headers={})
-
-
-def _tool_calls(tool: str) -> int:
-    return sum(n for (name, _), n in CALLS.items() if name == tool)
 
 
 def test_same_idempotency_key_returns_same_response_without_rerunning(client):
@@ -28,7 +24,7 @@ def test_same_idempotency_key_returns_same_response_without_rerunning(client):
     second = client.post(START_URL, json=body(), headers=headers).json()
 
     assert first == second
-    assert _tool_calls("verify_identity") == 1
+    assert api_calls("registro_civil") == 1
     assert client.llm_calls == {ModelTier.BASIC: 1}
 
 
@@ -53,9 +49,9 @@ def test_retry_after_503_resumes_from_last_checkpoint(make_client, settings):
     assert resumed.status_code == 200
     assert resumed.json()["case_id"] == failed.json()["case_id"]
     # Las tools que ya habían respondido no se vuelven a llamar.
-    assert _tool_calls("verify_identity") == 1
-    assert _tool_calls("check_risk_lists") == 1
-    assert _tool_calls("prepare_documentation") == 1
+    assert api_calls("registro_civil") == 1
+    assert api_calls("buro") == 1
+    assert db.CALLS["cuenta_ahorros"] == 1
 
 
 def test_sqlite_checkpoint_survives_restart(settings, tmp_path):
@@ -71,4 +67,4 @@ def test_sqlite_checkpoint_survives_restart(settings, tmp_path):
 
     assert (tmp_path / "cp.sqlite").exists()
     assert first == second
-    assert _tool_calls("verify_identity") == 1
+    assert api_calls("registro_civil") == 1

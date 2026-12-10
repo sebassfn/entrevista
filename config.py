@@ -61,6 +61,9 @@ class Settings(BaseSettings):
     checkpoint_sqlite_path: str = "data/checkpoints.sqlite"
 
     # -- Revisión de respuestas -------------------------------------------------
+    # Confianza mínima que el orquestador exige a `verify_identity`, aparte de
+    # su `verified`: si la tool afirma "verificado" con menos, el caso va a humano.
+    identity_min_confidence: float = 0.85
     max_required_documents: int = 15
     reply_max_chars: int = 1200
     reply_max_next_steps: int = 5

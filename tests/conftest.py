@@ -12,18 +12,36 @@ from config import Settings
 from llm.fake import FakeOnboardingChatModel
 from llm.router import LLMRouter
 from llm.tiers import ModelTier
-from tools import _simulation
+from tools import _simulated_apis, _simulated_db, escalation, identity, risk
 
 START_URL = "/api/v1/onboarding/start"
 
 
-def body(document_id: str = "1712345678", product: str = "cuenta_ahorros", name: str = "Juan Perez") -> dict:
+VALID_CEDULA = "1712345675"
+
+
+def body(document_id: str = VALID_CEDULA, product: str = "cuenta_ahorros", name: str = "Juan Perez") -> dict:
     return {"prospect_name": name, "document_id": document_id, "product": product}
 
 
 @pytest.fixture(autouse=True)
-def _reset_simulation() -> None:
-    _simulation.reset()
+def _reset_simulation(monkeypatch: pytest.MonkeyPatch) -> None:
+    _simulated_apis.reset()
+    _simulated_db.reset()
+    monkeypatch.setattr(identity, "registro_civil_transport", None)
+    monkeypatch.setattr(risk, "buro_transport", None)
+    monkeypatch.setattr(escalation, "escalamiento_transport", None)
+
+
+def api_calls(api: str) -> int:
+    """Peticiones recibidas por una API simulada: registro_civil, buro, escalamiento."""
+    return sum(n for (name, _), n in _simulated_apis.CALLS.items() if name == api)
+
+
+def fixed_response(status_code: int, payload: object):
+    import httpx
+
+    return httpx.MockTransport(lambda request: httpx.Response(status_code, json=payload))
 
 
 @pytest.fixture

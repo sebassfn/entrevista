@@ -21,7 +21,10 @@ from schemas.tools import DocumentationResult, IdentityResult, RiskResult
 logger = logging.getLogger("onboarding.reviews")
 
 
-def _invalid(tool: str, exc: ValidationError) -> str:
+def _invalid(tool: str, raw: Any, exc: ValidationError) -> str:
+    if raw is None:
+        # `call_*` ya anotó por qué no hay respuesta (servicio devolvió algo inutilizable).
+        return f"{tool}: sin respuesta utilizable"
     fields = sorted({".".join(str(p) for p in err["loc"]) or "<raíz>" for err in exc.errors()})
     return f"{tool}: respuesta inválida (campos: {', '.join(fields)})"
 
@@ -31,33 +34,40 @@ def _escalate(reason: str, issue: str, **extra: Any) -> dict[str, Any]:
     return {"escalation_reason": reason, "review_issues": [issue], **extra}
 
 
-def review_identity(state: OnboardingState) -> dict[str, Any]:
-    try:
-        result = IdentityResult.model_validate(state.get("identity_raw"))
-    except ValidationError as exc:
-        return _escalate("identity_response_invalid", _invalid("verify_identity", exc), identity=None)
+def make_review_identity(settings: Settings):
+    def review_identity(state: OnboardingState) -> dict[str, Any]:
+        raw = state.get("identity_raw")
+        try:
+            result = IdentityResult.model_validate(raw)
+        except ValidationError as exc:
+            return _escalate("identity_response_invalid", _invalid("verify_identity", raw, exc), identity=None)
 
-    identity = result.model_dump()
-    if not result.verified:
-        return _escalate(
-            "identity_not_verified",
-            f"verify_identity: identidad no verificada ({result.reason or 'sin motivo'})",
-            identity=identity,
-        )
-    if result.matched_name and normalize(result.matched_name) != normalize(state["request"]["prospect_name"]):
-        return _escalate(
-            "identity_name_mismatch",
-            "verify_identity: el nombre registrado no coincide con el informado",
-            identity=identity,
-        )
-    return {"identity": identity, "escalation_reason": None}
+        identity = result.model_dump()
+        if not result.verified:
+            return _escalate(
+                "identity_not_verified",
+                f"verify_identity: identidad no verificada (confianza {result.confidence:.2f})",
+                identity=identity,
+            )
+        if result.confidence < settings.identity_min_confidence:
+            # La tool dice "verificado" pero con menos confianza de la que exige el orquestador.
+            return _escalate(
+                "identity_low_confidence",
+                f"verify_identity: verificada con confianza {result.confidence:.2f} "
+                f"(mínimo {settings.identity_min_confidence:.2f})",
+                identity=identity,
+            )
+        return {"identity": identity, "escalation_reason": None}
+
+    return review_identity
 
 
 def review_risk(state: OnboardingState) -> dict[str, Any]:
+    raw = state.get("risk_raw")
     try:
-        result = RiskResult.model_validate(state.get("risk_raw"))
+        result = RiskResult.model_validate(raw)
     except ValidationError as exc:
-        return _escalate("risk_response_invalid", _invalid("check_risk_lists", exc), risk=None)
+        return _escalate("risk_response_invalid", _invalid("check_risk_lists", raw, exc), risk=None)
 
     risk = result.model_dump()
     if result.risk_level == "high":
@@ -78,10 +88,11 @@ def make_review_documentation(settings: Settings):
     def review_documentation(state: OnboardingState) -> dict[str, Any]:
         """El orquestador no sabe cuáles son los requisitos correctos de cada
         producto; sólo exige las características mínimas de una respuesta útil."""
+        raw = state.get("documentation_raw")
         try:
-            result = DocumentationResult.model_validate(state.get("documentation_raw"))
+            result = DocumentationResult.model_validate(raw)
         except ValidationError as exc:
-            return _escalate("documentation_invalid", _invalid("prepare_documentation", exc), documentation=None)
+            return _escalate("documentation_invalid", _invalid("prepare_documentation", raw, exc), documentation=None)
 
         problems: list[str] = []
         requested = state["request"]["product"]
